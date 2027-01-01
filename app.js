@@ -247,10 +247,10 @@ function monthCard(date) {
 
 function headline() {
   const n = L.streak(state, today);
-  return [
+  return [h('header', { className: 'hero' },
+    h('div', { className: 'hero-year' }, '2027'),
     state.reason && h('p', { className: 'reason' }, `“${state.reason}”`),
-    h('p', { className: 'left' }, [L.daysLeft(today), n ? `🔥 연속 실천 ${n}일` : '🔥 오늘부터 연속 실천 시작'].filter(Boolean).join(' · ')),
-  ];
+    h('p', { className: 'left' }, h('span', {}, L.daysLeft(today)), h('span', {}, n ? `🔥 연속 실천 ${n}일` : '🔥 오늘부터 연속 실천 시작')))];
 }
 
 function carryButton(date) {
