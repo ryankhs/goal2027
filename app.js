@@ -168,6 +168,50 @@ function thanksCard(date) {
   return card('Thanks', box, h('button', { className: 'add', onclick: () => addLine() }, '+ 줄 추가'));
 }
 
+// 독서. 책 제목과 저자는 다 읽을 때까지 남고, 쪽수를 적으면 그날 한 것으로 센다.
+function readingCard(date, onText) {
+  const input = (key, placeholder) => h('input', {
+    type: 'text', value: state.book[key], placeholder, ariaLabel: placeholder,
+    oninput: (e) => { state.book[key] = e.target.value; save(); },
+  });
+  const total = h('span', {});
+  const showTotal = () => { total.textContent = `이 책 누적 ${L.bookPages(state, state.book.id)}쪽`; };
+  showTotal();
+  const old = state.finished.find((b) => b.id === state.reading[date]?.book);
+  return card('독서',
+    field('책 제목', input('title', '책 제목')),
+    field('저자', input('author', '저자')),
+    field(date === today ? '오늘 읽은 쪽' : '이 날 읽은 쪽', h('input', {
+      type: 'number', inputMode: 'numeric', min: 0, value: state.reading[date]?.pages ?? '', placeholder: '쪽수',
+      oninput: (e) => { L.setPages(state, date, e.target.value); save(); showTotal(); onText?.(); },
+    })),
+    old && h('p', { className: 'sub' }, `이 날 읽은 책: ${old.title}`),
+    h('div', { className: 'row' }, total, h('button', {
+      onclick: () => {
+        const title = state.book.title.trim();
+        if (!title) return alert('책 제목을 먼저 적어 주세요.');
+        if (!confirm(`'${title}'을(를) 다 읽은 것으로 저장할까요?`)) return;
+        L.finishBook(state, date);
+        commit();
+      },
+    }, '다 읽었어요')));
+}
+
+// 화·목·토 콘텐츠. 앞날짜에는 주제만 미리 적는다.
+function contentCard(date) {
+  const saved = state.content[date] || {};
+  const set = (key, value) => { state.content[date] = { ...state.content[date], [key]: value }; };
+  return card(`콘텐츠 제작 ${L.contentCount(state, date)}/${L.CHANNELS.length}`,
+    h('input', {
+      type: 'text', value: saved.topic || '', placeholder: '이번 주제', ariaLabel: '콘텐츠 주제',
+      oninput: (e) => { set('topic', e.target.value); save(); },
+    }),
+    L.CHANNELS.map(([key, name]) => checkRow(name, Boolean(saved.posts?.[key]),
+      date > today ? null : (e) => { set('posts', { ...state.content[date]?.posts, [key]: e.target.checked }); commit(); })),
+    h('p', { className: 'sub' }, '5개를 모두 올리면 할 일 1개 완료'));
+}
+const isContentDay = (date) => L.CONTENT_DAYS.includes(L.weekday(date));
+
 function activityCard(date) {
   const record = state.records[date] || {};
   const set = (key, value) => { state.records[date] = { ...state.records[date], [key]: value }; };
@@ -277,6 +321,7 @@ function todayView() {
       h('p', { className: 'sub' }, '앞날짜는 업무와 공부 계획만 미리 적을 수 있습니다.'),
       card(L.GROUPS.work, entryList('plans', selected)),
       card(L.GROUPS.exam, entryList('study', selected)),
+      isContentDay(selected) && contentCard(selected),
     ];
   }
   const list = L.tasksFor(state, selected);
@@ -311,6 +356,8 @@ function todayView() {
     h('div', { className: 'ddays' }, state.exams.map((x) => h('button', { onclick: () => { tab = 'settings'; render(); } },
       h('span', {}, x.name), h('strong', {}, L.dday(x.date, today))))),
     ...groups,
+    isContentDay(selected) && contentCard(selected),
+    readingCard(selected, () => { progress.textContent = rateText(); }),
     activityCard(selected),
     thanksCard(selected),
     rateCard(selected),
@@ -329,6 +376,9 @@ function reviewCard(title, dates, extra = []) {
     ['미팅', `${r.meetings}건`],
     ['신규 소개', `${r.intros}명`],
     ['계약', `${r.contracts}건`],
+    ['콘텐츠 업로드', `${r.posts}/${r.postsTotal}`],
+    ['읽은 쪽', `${r.pages}쪽`],
+    ['완독', `${r.books}권`],
   ];
   return card(title, rows.map(([name, value]) => h('div', { className: 'row review' }, h('span', {}, name), h('strong', {}, value))));
 }
@@ -408,6 +458,22 @@ function goalRow(goal) {
     commit();
   });
 }
+function booksCard() {
+  const count = state.finished.filter((b) => b.date.startsWith('2027')).length;
+  return card(`완독 목록 (올해 ${count}권)`,
+    !state.finished.length && h('p', { className: 'sub' }, '아직 다 읽은 책이 없습니다.'),
+    [...state.finished].reverse().map((b) => h('div', { className: 'row review' },
+      h('span', {}, b.author ? `${b.title} · ${b.author}` : b.title),
+      h('small', {}, b.date),
+      h('button', {
+        className: 'danger',
+        onclick: () => {
+          if (!confirm(`'${b.title}'을(를) 완독 목록에서 지울까요?`)) return;
+          state.finished = state.finished.filter((x) => x !== b);
+          commit();
+        },
+      }, '삭제'))));
+}
 function goalsView() {
   const year = '2027';
   const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
@@ -433,6 +499,7 @@ function goalsView() {
       bar(c.value, c.target),
       h('p', { className: 'sub' }, c.note))),
     card(`올해의 목표 (${state.goals.filter((g) => state.achieved[g]).length}/${state.goals.length} 달성)`, state.goals.map(goalRow)),
+    booksCard(),
     yearCard(),
   ];
 }

@@ -56,6 +56,11 @@ export function defaultState(today) {
     plans: {},
     study: {},
     thanks: {},
+    book: { id: 'b1', title: '', author: '' },
+    reading: {},
+    finished: [],
+    content: {},
+    extrasFrom: today,
     lastBackup: '',
     consultTargets: { early: 8, late: 10 },
     counters: [
@@ -107,10 +112,38 @@ export const isDone = (s, date, t) => Boolean(s.checks[date]?.[t.id]);
 // 그날 직접 적은 업무(plans)와 공부(study). 달성률에 함께 센다.
 export const entriesOn = (s, date) => [...(s.plans[date] || []), ...(s.study[date] || [])];
 
+// 독서(매일)와 콘텐츠(화·목·토). 추가하기 전 날짜의 달성률은 바꾸지 않는다.
+export const CONTENT_DAYS = [2, 4, 6];
+export const CHANNELS = [['long', '유튜브 롱폼'], ['short', '숏폼'], ['reels', '릴스'], ['blog', '블로그'], ['thread', '쓰레드']];
+export const contentCount = (s, date) => CHANNELS.filter(([k]) => s.content[date]?.posts?.[k]).length;
+const contentDue = (s, date) => date >= s.extrasFrom && CONTENT_DAYS.includes(weekday(date));
+export function extrasOn(s, date) {
+  if (date < s.extrasFrom) return [];
+  const list = [{ done: s.reading[date]?.pages > 0 }];
+  if (contentDue(s, date)) list.push({ done: contentCount(s, date) === CHANNELS.length });
+  return list;
+}
+const written = (s, date) => Boolean(entriesOn(s, date).length || s.reading[date] || s.content[date]);
+
+// 하루에 읽은 쪽. 지난 날짜를 고칠 때는 그때 읽던 책에 남긴다.
+export function setPages(s, date, value) {
+  const pages = Math.max(0, Number(value) || 0);
+  if (pages) s.reading[date] = { book: s.reading[date]?.book || s.book.id, pages };
+  else delete s.reading[date];
+}
+export const bookPages = (s, id) => Object.values(s.reading)
+  .reduce((n, r) => n + (r.book === id ? r.pages : 0), 0);
+export function finishBook(s, date) {
+  if (!s.book.title.trim()) return false;
+  s.finished.push({ ...s.book, date });
+  s.book = { id: 'b' + Date.now().toString(36) + s.finished.length, title: '', author: '' };
+  return true;
+}
+
 export function dayRate(s, date) {
   if (s.rest[date]) return { done: 0, total: 0 };
   const list = tasksFor(s, date);
-  const entries = entriesOn(s, date);
+  const entries = [...entriesOn(s, date), ...extrasOn(s, date)];
   return {
     done: list.filter((t) => isDone(s, date, t)).length + entries.filter((e) => e.done).length,
     total: list.length + entries.length,
@@ -120,7 +153,7 @@ export function dayRate(s, date) {
 // date가 속한 주의 매일 할 일(사용 시작일 ~ 오늘)과 이번 주 할 일을 함께 센다.
 export function weekRate(s, date, today) {
   const dates = weekDates(date)
-    .filter((d) => d <= today && (d >= s.startDate || s.checks[d] || s.records[d] || entriesOn(s, d).length));
+    .filter((d) => d <= today && (d >= s.startDate || s.checks[d] || s.records[d] || written(s, d)));
   const daily = dates.reduce((sum, d) => {
     const r = dayRate(s, d);
     return { done: sum.done + r.done, total: sum.total + r.total };
@@ -179,7 +212,7 @@ export function weekNeed(s, date) {
 
 // 70% 이상 한 날이 이어진 수. 쉰 날과 할 일 없는 날, 아직 진행 중인 오늘은 끊지 않는다.
 export function streak(s, today) {
-  const first = [s.startDate, ...Object.keys(s.checks), ...Object.keys(s.plans), ...Object.keys(s.study)].sort()[0];
+  const first = [s.startDate, ...[s.checks, s.plans, s.study, s.reading, s.content].flatMap((days) => Object.keys(days))].sort()[0];
   let count = 0;
   for (let d = today; d >= first; d = addDays(d, -1)) {
     const { done, total } = dayRate(s, d);
@@ -209,7 +242,7 @@ export const studyHours = (s, dates) => dates.reduce((sum, d) => sum + (s.study[
 
 // 주간·월간 결산.
 export function review(s, dates, today) {
-  const counted = dates.filter((d) => d <= today && (d >= s.startDate || s.checks[d] || entriesOn(s, d).length));
+  const counted = dates.filter((d) => d <= today && (d >= s.startDate || s.checks[d] || written(s, d)));
   const days = counted.map((d) => dayRate(s, d)).filter((r) => r.total);
   const metric = (id) => dates.reduce((n, d) => n + (s.records[d]?.[id] || 0), 0);
   const plans = dates.flatMap((d) => s.plans[d] || []);
@@ -222,6 +255,10 @@ export function review(s, dates, today) {
     plansDone: plans.filter((p) => p.done).length,
     plansTotal: plans.length,
     hours: studyHours(s, dates),
+    pages: dates.reduce((n, d) => n + (s.reading[d]?.pages || 0), 0),
+    books: s.finished.filter((b) => dates.includes(b.date)).length,
+    posts: dates.reduce((n, d) => n + contentCount(s, d), 0),
+    postsTotal: dates.filter((d) => contentDue(s, d)).length * CHANNELS.length,
   };
 }
 
@@ -272,7 +309,7 @@ export function dayLevel(s, date, today) {
   if (date > today) return 'future';
   if (s.rest[date]) return 'rest';
   const { done, total } = dayRate(s, date);
-  if (!total || (date < s.startDate && !s.checks[date] && !s.records[date] && !entriesOn(s, date).length)) return 'none';
+  if (!total || (date < s.startDate && !s.checks[date] && !s.records[date] && !written(s, date))) return 'none';
   if (done === total) return 4;
   if (!done) return 0;
   return done * 2 < total ? 1 : done * 4 < total * 3 ? 2 : 3;
@@ -305,6 +342,11 @@ export function parseState(text) {
   if (isObject(s) && Array.isArray(s.tasks)) s.tasks = s.tasks.filter((t) => !['w1', 'w2', 'w3', 'e1', 'e2'].includes(t?.id));
   if (isObject(s)) {
     s.thanks ??= {};
+    s.book ??= { id: 'b1', title: '', author: '' };
+    s.reading ??= {};
+    s.finished ??= [];
+    s.content ??= {};
+    s.extrasFrom ??= localDate();
     s.reason ??= '매일 좀 더 치열하게';
     s.perContract ??= 0;
     s.meetingsPerContract ??= 0;
@@ -316,6 +358,9 @@ export function parseState(text) {
     && ['metrics', 'counters', 'exams'].every((k) => Array.isArray(s[k]) && s[k].every(isObject))
     && ['goals', 'vision'].every((k) => Array.isArray(s[k]))
     && typeof s.salesTarget === 'number'
+    && typeof s.extrasFrom === 'string' && isObject(s.book) && typeof s.book.title === 'string'
+    && Array.isArray(s.finished) && s.finished.every(isObject)
+    && [s.reading, s.content].every((days) => isObject(days) && Object.values(days).every(isObject))
     && [s.plans, s.study, s.thanks].every((days) => isObject(days)
       && Object.values(days).every((list) => Array.isArray(list) && list.every(isObject)));
   if (!ok) throw new Error('목표 앱 백업 파일이 아닙니다.');
