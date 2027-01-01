@@ -96,3 +96,6 @@ input[type=checkbox]:disabled { opacity: .35; }
 .tabs { background: var(--card); }
 body { word-break: keep-all; overflow-wrap: anywhere; }
 .tabs button { background: transparent; }
+.book-buttons { display: flex; gap: 8px; flex: none; }
+section > .book-buttons > button { flex: 1; }
+.book-buttons .danger { margin: 0; }

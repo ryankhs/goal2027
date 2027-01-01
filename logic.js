@@ -59,6 +59,7 @@ export function defaultState(today) {
     book: { id: 'b1', title: '', author: '' },
     reading: {},
     finished: [],
+    paused: [],
     content: {},
     extrasFrom: today,
     lastBackup: '',
@@ -119,25 +120,46 @@ export const contentCount = (s, date) => CHANNELS.filter(([k]) => s.content[date
 const contentDue = (s, date) => date >= s.extrasFrom && CONTENT_DAYS.includes(weekday(date));
 export function extrasOn(s, date) {
   if (date < s.extrasFrom) return [];
-  const list = [{ done: s.reading[date]?.pages > 0 }];
+  const list = [{ done: pagesOn(s, date) > 0 }];
   if (contentDue(s, date)) list.push({ done: contentCount(s, date) === CHANNELS.length });
   return list;
 }
 const written = (s, date) => Boolean(entriesOn(s, date).length || s.reading[date] || s.content[date]);
 
-// 하루에 읽은 쪽. 지난 날짜를 고칠 때는 그때 읽던 책에 남긴다.
+// 읽은 쪽은 날짜별·책별로 저장한다: reading[날짜][책 id] = 쪽
 export function setPages(s, date, value) {
   const pages = Math.max(0, Number(value) || 0);
-  if (pages) s.reading[date] = { book: s.reading[date]?.book || s.book.id, pages };
+  const day = { ...s.reading[date] };
+  if (pages) day[s.book.id] = pages;
+  else delete day[s.book.id];
+  if (Object.keys(day).length) s.reading[date] = day;
   else delete s.reading[date];
 }
-export const bookPages = (s, id) => Object.values(s.reading)
-  .reduce((n, r) => n + (r.book === id ? r.pages : 0), 0);
-export function finishBook(s, date) {
+export const pagesOn = (s, date) => Object.values(s.reading[date] || {}).reduce((n, p) => n + p, 0);
+export const bookPages = (s, id) => Object.values(s.reading).reduce((n, day) => n + (day[id] || 0), 0);
+
+const newBook = () => ({ id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: '', author: '' });
+// 지금 읽는 책을 완독(finished)이나 멈춘 책(paused) 목록으로 옮긴다.
+function shelve(s, list, date) {
   if (!s.book.title.trim()) return false;
-  s.finished.push({ ...s.book, date });
-  s.book = { id: 'b' + Date.now().toString(36) + s.finished.length, title: '', author: '' };
+  s[list].push({ ...s.book, date });
+  s.book = newBook();
   return true;
+}
+export const finishBook = (s, date) => shelve(s, 'finished', date);
+export const pauseBook = (s, date) => shelve(s, 'paused', date);
+export function resumeBook(s, id, date) {
+  const found = s.paused.find((b) => b.id === id);
+  if (!found) return;
+  s.paused = s.paused.filter((b) => b !== found);
+  const blank = s.book.id;
+  // 제목 없이 적어 둔 쪽수는 이어 읽는 책에 붙인다.
+  if (!shelve(s, 'paused', date)) {
+    for (const day of Object.values(s.reading)) {
+      if (day[blank]) { day[id] = (day[id] || 0) + day[blank]; delete day[blank]; }
+    }
+  }
+  s.book = { id, title: found.title, author: found.author };
 }
 
 export function dayRate(s, date) {
@@ -255,7 +277,7 @@ export function review(s, dates, today) {
     plansDone: plans.filter((p) => p.done).length,
     plansTotal: plans.length,
     hours: studyHours(s, dates),
-    pages: dates.reduce((n, d) => n + (s.reading[d]?.pages || 0), 0),
+    pages: dates.reduce((n, d) => n + pagesOn(s, d), 0),
     books: s.finished.filter((b) => dates.includes(b.date)).length,
     posts: dates.reduce((n, d) => n + contentCount(s, d), 0),
     postsTotal: dates.filter((d) => contentDue(s, d)).length * CHANNELS.length,
@@ -345,7 +367,12 @@ export function parseState(text) {
     s.book ??= { id: 'b1', title: '', author: '' };
     s.reading ??= {};
     s.finished ??= [];
+    s.paused ??= [];
     s.content ??= {};
+    // 하루 한 권 형식으로 저장한 기록을 책별 형식으로 옮긴다.
+    for (const [date, day] of Object.entries(s.reading)) {
+      if (typeof day?.pages === 'number') s.reading[date] = { [day.book]: day.pages };
+    }
     s.extrasFrom ??= localDate();
     s.reason ??= '매일 좀 더 치열하게';
     s.perContract ??= 0;
@@ -359,7 +386,7 @@ export function parseState(text) {
     && ['goals', 'vision'].every((k) => Array.isArray(s[k]))
     && typeof s.salesTarget === 'number'
     && typeof s.extrasFrom === 'string' && isObject(s.book) && typeof s.book.title === 'string'
-    && Array.isArray(s.finished) && s.finished.every(isObject)
+    && [s.finished, s.paused].every((list) => Array.isArray(list) && list.every(isObject))
     && [s.reading, s.content].every((days) => isObject(days) && Object.values(days).every(isObject))
     && [s.plans, s.study, s.thanks].every((days) => isObject(days)
       && Object.values(days).every((list) => Array.isArray(list) && list.every(isObject)));

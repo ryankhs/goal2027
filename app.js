@@ -177,24 +177,45 @@ function readingCard(date, onText) {
   const total = h('span', {});
   const showTotal = () => { total.textContent = `이 책 누적 ${L.bookPages(state, state.book.id)}쪽`; };
   showTotal();
-  const old = state.finished.find((b) => b.id === state.reading[date]?.book);
+  const books = [...state.finished, ...state.paused];
+  const others = Object.entries(state.reading[date] || {}).filter(([id]) => id !== state.book.id)
+    .map(([id, pages]) => `${books.find((b) => b.id === id)?.title || '제목 없는 책'} ${pages}쪽`);
+  const shelveButton = (text, question, action) => h('button', {
+    onclick: () => {
+      const title = state.book.title.trim();
+      if (!title) return alert('책 제목을 먼저 적어 주세요.');
+      if (!confirm(`'${title}'${question}`)) return;
+      action(state, date);
+      commit();
+    },
+  }, text);
   return card('독서',
     field('책 제목', input('title', '책 제목')),
     field('저자', input('author', '저자')),
     field(date === today ? '오늘 읽은 쪽' : '이 날 읽은 쪽', h('input', {
-      type: 'number', inputMode: 'numeric', min: 0, value: state.reading[date]?.pages ?? '', placeholder: '쪽수',
+      type: 'number', inputMode: 'numeric', min: 0, value: state.reading[date]?.[state.book.id] ?? '', placeholder: '쪽수',
       oninput: (e) => { L.setPages(state, date, e.target.value); save(); showTotal(); onText?.(); },
     })),
-    old && h('p', { className: 'sub' }, `이 날 읽은 책: ${old.title}`),
-    h('div', { className: 'row' }, total, h('button', {
-      onclick: () => {
-        const title = state.book.title.trim();
-        if (!title) return alert('책 제목을 먼저 적어 주세요.');
-        if (!confirm(`'${title}'을(를) 다 읽은 것으로 저장할까요?`)) return;
-        L.finishBook(state, date);
-        commit();
-      },
-    }, '다 읽었어요')));
+    others.length > 0 && h('p', { className: 'sub' }, `이 날 읽은 다른 책: ${others.join(' · ')}`),
+    h('p', { className: 'sub' }, total),
+    h('div', { className: 'book-buttons' },
+      shelveButton('잠시 멈춤', ' 읽기를 잠시 멈출까요?', L.pauseBook),
+      shelveButton('다 읽었어요', '을(를) 다 읽은 것으로 저장할까요?', L.finishBook)),
+    state.paused.length > 0 && h('details', {},
+      h('summary', {}, `읽다 멈춘 책 (${state.paused.length}권)`),
+      [...state.paused].reverse().map((b) => h('div', { className: 'row review' },
+        h('span', {}, b.author ? `${b.title} · ${b.author}` : b.title,
+          h('small', { className: 'sub' }, ` ${L.bookPages(state, b.id)}쪽까지 누적`)),
+        h('div', { className: 'book-buttons' },
+          h('button', { onclick: () => { L.resumeBook(state, b.id, date); commit(); } }, '이어 읽기'),
+          h('button', {
+            className: 'danger',
+            onclick: () => {
+              if (!confirm(`'${b.title}'을(를) 멈춘 책 목록에서 지울까요?`)) return;
+              state.paused = state.paused.filter((x) => x !== b);
+              commit();
+            },
+          }, '삭제'))))));
 }
 
 // 화·목·토 콘텐츠. 앞날짜에는 주제만 미리 적는다.
