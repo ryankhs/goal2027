@@ -410,21 +410,23 @@ function weekView() {
   const consults = L.weekConsults(state, selected);
   const target = L.consultTarget(state, selected);
   const dates = L.weekDates(selected);
-  const month = L.addDays(monday, 3).slice(0, 7);
+  const month = L.weekMonth(selected, today);
+  const monthName = `${Number(month.slice(5, 7))}월`;
   const sales = month.startsWith('2027')
     ? [['환산 실적', `${(state.sales[month] || 0).toLocaleString()} / ${state.salesTarget.toLocaleString()}만원`]] : [];
   return [
-    dateNav(`${label(monday)} 주`, 7),
+    // 이번 주 일요일까지 넘길 수 있어야 지난 요일을 보다가도 이번 주로 돌아온다.
+    dateNav(`${label(monday)} 주`, 7, L.addDays(L.mondayOf(today), 6)),
     rateCard(selected),
     reviewCard('주간 결산', dates),
-    reviewCard(`${Number(month.slice(5, 7))}월 결산`, L.monthDates(month), sales),
+    reviewCard(`${monthName} 결산`, L.monthDates(month), sales),
     card('상담 (미팅 합계)',
       h('p', { className: 'big' }, `${consults}`, h('small', {}, ` / ${target}건`)),
       bar(consults, target)),
     meetingCard(dates),
-    flowCard(`${Number(monday.slice(5, 7))}월 계약 흐름`, L.recordedDates(state, monday.slice(0, 7))),
+    flowCard(`${monthName} 계약 흐름`, L.recordedDates(state, month)),
     historyCard('이번 주 활동 기록', L.recordedDates(state).filter((d) => dates.includes(d))),
-    historyCard(`${Number(monday.slice(5, 7))}월 활동 합계`, L.recordedDates(state, monday.slice(0, 7))),
+    historyCard(`${monthName} 활동 합계`, L.recordedDates(state, month)),
     card('요일별', h('div', { className: 'days' }, L.weekDates(selected).map((d) => {
       const r = L.dayRate(state, d);
       return h('button', { disabled: d > today, onclick: () => { selected = d; tab = 'today'; render(); } },

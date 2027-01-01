@@ -188,6 +188,13 @@ export function weekRate(s, date, today) {
 
 export const percent = ({ done, total }) => (total ? Math.round((done / total) * 100) : null);
 
+// 주간 화면에 보여줄 달. 월이 걸친 주도 이번 주라면 오늘의 달을 보여준다.
+export function weekMonth(date, today) {
+  const monday = mondayOf(date);
+  const month = (mondayOf(today) === monday ? today : addDays(monday, 3)).slice(0, 7);
+  return month < '2027-01' && addDays(monday, 6) >= '2027-01-01' ? '2027-01' : month;
+}
+
 export const weekConsults = (s, date) => weekDates(date).reduce((n, d) => n + meetingsOn(s, d), 0);
 
 export const consultTarget = (s, date) => (planMonth(addDays(mondayOf(date), 3)) <= 4
